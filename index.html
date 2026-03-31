@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Legendary Survival - 3 Enemies Update</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0a0a0a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+        }
+
+        canvas { display: block; }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 15px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        h1 { margin: 0; color: #00ffc8; text-shadow: 0 0 10px #00ffc8; }
+        p { margin: 5px 0 15px 0; font-size: 1.1rem; font-weight: bold; color: #b366ff; }
+        
+        /* Stilizarea Barei de Viață */
+        .health-container {
+            width: 250px;
+            height: 20px;
+            background: rgba(255, 0, 0, 0.2);
+            border: 2px solid #ff4d4d;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(255, 77, 77, 0.5);
+        }
+
+        #healthBar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ff4d4d);
+            transition: width 0.2s ease-out;
+        }
+
+        /* Panou Inamici (Legendă) */
+        .enemy-legend {
+            margin-top: 15px;
+            font-size: 0.8rem;
+            color: #ccc;
+        }
+        .legend-item { display: flex; align-items: center; margin-bottom: 5px; }
+        .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+            background: rgba(0, 0, 0, 0.85);
+            padding: 40px;
+            border: 2px solid #ff4d4d;
+            border-radius: 20px;
+            box-shadow: 0 0 40px #ff4d4d;
+            pointer-events: auto;
+        }
+
+        button {
+            background: transparent;
+            color: #00ffc8;
+            border: 2px solid #00ffc8;
+            padding: 10px 20px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            border-radius: 10px;
+            margin-top: 20px;
+            transition: 0.3s;
+        }
+
+        button:hover { background: #00ffc8; color: #000; box-shadow: 0 0 15px #00ffc8; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1>Scor: <span id="scoreEl">0</span></h1>
+        <p>Armă: <span id="weaponEl">Pistol 🔫</span> (SPACE)</p>
+        
+        <div style="font-weight: bold; margin-bottom: 5px; color: #ff4d4d;">VIATĂ (HP)</div>
+        <div class="health-container">
+            <div id="healthBar"></div>
+        </div>
+
+        <div class="enemy-legend">
+            <div class="legend-item"><div class="dot" style="background: #00cccc;"></div> Slime (Lent) - 10 DMG</div>
+            <div class="legend-item"><div class="dot" style="background: #228b22;"></div> Zombie (Mediu) - 20 DMG</div>
+            <div class="legend-item"><div class="dot" style="background: #ff0044;"></div> Demon (Rapid) - 35 DMG</div>
+        </div>
+    </div>
+
+    <div id="gameOver">
+        <h1 style="color: #ff4d4d; text-shadow: 0 0 20px #ff4d4d;">AI FOST ÎNVINS!</h1>
+        <h2 id="finalScore">Scor final: 0</h2>
+        <button onclick="restartGame()">Joacă din nou</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreEl');
+        const weaponEl = document.getElementById('weaponEl');
+        const healthBar = document.getElementById('healthBar');
+        const gameOverUI = document.getElementById('gameOver');
+        const finalScoreEl = document.getElementById('finalScore');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let score = 0;
+        let animationId;
+        let enemies = [];
+        let projectiles = [];
+        let currentWeapon = 'gun';
+        
+        const keys = { w: false, a: false, s: false, d: false };
+
+        window.addEventListener('keydown', (e) => {
+            if(keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = true;
+            if(e.code === 'Space') {
+                currentWeapon = currentWeapon === 'gun' ? 'sword' : 'gun';
+                weaponEl.innerText = currentWeapon === 'gun' ? 'Pistol 🔫' : 'Sabie 🗡️';
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if(keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = false;
+        });
+
+        class Player {
+            constructor(x, y, radius, color) {
+                this.x = x; this.y = y;
+                this.radius = radius; this.color = color;
+                this.speed = 5;
+                this.health = 100;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.color;
+            }
+            update() {
+                if(keys.w && this.y - this.radius > 0) this.y -= this.speed;
+                if(keys.s && this.y + this.radius < canvas.height) this.y += this.speed;
+                if(keys.a && this.x - this.radius > 0) this.x -= this.speed;
+                if(keys.d && this.x + this.radius < canvas.width) this.x += this.speed;
+                this.draw();
+            }
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health < 0) this.health = 0;
+                healthBar.style.width = this.health + '%';
+                
+                this.color = '#ffffff'; // Efect de lovire (se face alb)
+                setTimeout(() => { this.color = '#00ffc8'; }, 150);
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, radius, color, velocity, type) {
+                this.x = x; this.y = y;
+                this.radius = radius; this.color = color;
+                this.velocity = velocity;
+                this.type = type;
+                this.life = type === 'sword' ? 10 : 100; 
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.life--;
+            }
+        }
+
+        class Enemy {
+            constructor(x, y, radius, color, speed, type) {
+                this.x = x; this.y = y;
+                this.radius = radius; this.color = color;
+                this.speed = speed;
+                this.type = type;
+                
+                // MAGIA AICI: Damage-ul este calculat matematic pe baza vitezei!
+                this.damage = Math.round(this.speed * 10); 
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+            }
+            update() {
+                this.draw();
+                const angle = Math.atan2(player.y - this.y, player.x - this.x);
+                this.x += Math.cos(angle) * this.speed;
+                this.y += Math.sin(angle) * this.speed;
+            }
+        }
+
+        let player = new Player(canvas.width / 2, canvas.height / 2, 15, '#00ffc8');
+
+        window.addEventListener('mousedown', (e) => {
+            const angle = Math.atan2(e.clientY - player.y, e.clientX - player.x);
+            if(currentWeapon === 'gun') {
+                const velocity = { x: Math.cos(angle) * 12, y: Math.sin(angle) * 12 };
+                projectiles.push(new Projectile(player.x, player.y, 5, '#fff', velocity, 'gun'));
+            } else {
+                const velocity = { x: Math.cos(angle) * 6, y: Math.sin(angle) * 6 };
+                projectiles.push(new Projectile(player.x, player.y, 45, 'rgba(179, 102, 255, 0.6)', velocity, 'sword'));
+            }
+        });
+
+        let spawnInterval;
+        function spawnEnemies() {
+            spawnInterval = setInterval(() => {
+                let x, y;
+                // Generăm inamicii în afara ecranului
+                if (Math.random() < 0.5) {
+                    x = Math.random() < 0.5 ? -30 : canvas.width + 30;
+                    y = Math.random() * canvas.height;
+                } else {
+                    x = Math.random() * canvas.width;
+                    y = Math.random() < 0.5 ? -30 : canvas.height + 30;
+                }
+
+                // Sistemul de șanse pentru cele 3 tipuri
+                const chance = Math.random();
+                let type, color, radius, speed;
+
+                if (chance < 0.50) {
+                    // 50% șanse: Slime (Lent)
+                    type = 'slime'; color = '#00cccc'; radius = 18; speed = 1;
+                } else if (chance < 0.85) {
+                    // 35% șanse: Zombie (Mediu)
+                    type = 'zombie'; color = '#228b22'; radius = 22; speed = 2;
+                } else {
+                    // 15% șanse: Demon (Rapid)
+                    type = 'demon'; color = '#ff0044'; radius = 14; speed = 3.5;
+                }
+
+                enemies.push(new Enemy(x, y, radius, color, speed, type));
+            }, 800); // Apar un pic mai repede pentru extra acțiune!
+        }
+
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+            // Efectul de ceață (motion blur)
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.25)'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            player.update();
+
+            projectiles.forEach((proj, index) => {
+                proj.update();
+                if (proj.life <= 0 || proj.x < 0 || proj.x > canvas.width || proj.y < 0 || proj.y > canvas.height) {
+                    projectiles.splice(index, 1);
+                }
+            });
+
+            enemies.forEach((enemy, eIndex) => {
+                enemy.update();
+
+                // Coliziune Inamic -> Jucător
+                const distToPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (distToPlayer - enemy.radius - player.radius < 0) {
+                    
+                    // Jucătorul ia damage în funcție de viteza inamicului
+                    player.takeDamage(enemy.damage);
+                    
+                    enemies.splice(eIndex, 1);
+
+                    // Game Over
+                    if (player.health <= 0) {
+                        cancelAnimationFrame(animationId);
+                        clearInterval(spawnInterval);
+                        gameOverUI.style.display = 'block';
+                        finalScoreEl.innerText = `Scor final: ${score}`;
+                    }
+                }
+
+                // Coliziune Proiectil -> Inamic
+                projectiles.forEach((proj, pIndex) => {
+                    const distToProj = Math.hypot(proj.x - enemy.x, proj.y - enemy.y);
+                    if (distToProj - enemy.radius - proj.radius < 0) {
+                        
+                        // Primești puncte tot în funcție de viteza inamicului pe care l-ai bătut
+                        score += enemy.damage; 
+                        scoreEl.innerText = score;
+                        
+                        enemies.splice(eIndex, 1);
+                        
+                        // Sabia taie mai mulți, pistolul se oprește la primul
+                        if(proj.type === 'gun') {
+                            projectiles.splice(pIndex, 1);
+                        }
+                    }
+                });
+            });
+        }
+
+        function restartGame() {
+            score = 0;
+            scoreEl.innerText = score;
+            
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            player.health = 100;
+            healthBar.style.width = '100%';
+            player.color = '#00ffc8';
+
+            enemies = [];
+            projectiles = [];
+            gameOverUI.style.display = 'none';
+            spawnEnemies();
+            animate();
+        }
+
+        spawnEnemies();
+        animate();
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+    </script>
+</body>
+</html>
